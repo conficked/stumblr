@@ -8,17 +8,9 @@ import {
 import { getCatalogue, getFrameAllowlist } from "@/lib/catalogue";
 import { readRuntimeCatalogue } from "@/lib/catalogue/runtimeStore";
 import { buildSecurityHeaders } from "@/lib/security/headers";
-// frame-src lists every catalogue origin (~15KB at 540 entries), which pushes responses to the
-// ~16KB header limit of Render's router. Only documents embed frames, so assets and APIs keep
-// the smaller build-time policy from next.config.
-function isDocumentPath(pathname: string) {
-  return !pathname.startsWith("/fixtures/") && !pathname.startsWith("/_next/") &&
-    !pathname.startsWith("/api/") && !/\.[a-z0-9]+$/i.test(pathname);
-}
-
 function approvedResponse(request: NextRequest) {
   const response = NextResponse.next();
-  if (isDocumentPath(request.nextUrl.pathname)) {
+  if (!request.nextUrl.pathname.startsWith("/fixtures/")) {
     const entries = getCatalogue({ includeEvaluation: true }).concat(readRuntimeCatalogue().entries);
     response.headers.set("Content-Security-Policy", buildSecurityHeaders(getFrameAllowlist(entries))["Content-Security-Policy"]);
   }

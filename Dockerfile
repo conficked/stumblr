@@ -14,8 +14,6 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
-# Outlive Render's proxy idle timeout; Node's 5s default closes sockets the proxy still reuses, surfacing as 502s.
-ENV KEEP_ALIVE_TIMEOUT=120000
 ENV STUMBLR_DB_PATH=/var/data/stumblr-ops.sqlite
 
 RUN groupadd --system --gid 1001 stumblr \
