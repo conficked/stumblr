@@ -71,3 +71,10 @@ describe("private access proxy", () => {
   delete process.env.STUMBLR_BASIC_AUTH_PASSWORD_SHA256;
   expect(proxy(request("/")).status).toBe(503);
  });
+ test("sends the catalogue frame policy only on documents", () => {
+  process.env.STUMBLR_ACCESS_MODE = "public";
+  expect(proxy(request("/")).headers.get("content-security-policy")).toContain("frame-src");
+  for (const path of ["/brand/stumblr-symbol.svg", "/_next/static/chunk.js", "/api/catalogue", "/favicon.ico"]) {
+    expect(proxy(request(path)).headers.get("content-security-policy")).toBeNull();
+  }
+ });
