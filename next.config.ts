@@ -1,5 +1,4 @@
 import type { NextConfig } from "next";
-import { getCatalogue, getFrameAllowlist } from "./src/lib/catalogue";
 import { buildSecurityHeaders } from "./src/lib/security/headers";
 
 const nextConfig: NextConfig = {
@@ -21,9 +20,8 @@ const nextConfig: NextConfig = {
     useTypeScriptCli: false,
   },
   async headers() {
-    const allowlist = getFrameAllowlist(getCatalogue({ includeEvaluation: true }));
-    const headers = buildSecurityHeaders(allowlist);
-    const fixtureHeaders = buildSecurityHeaders(allowlist, { frameAncestors: "'self'" });
+    const headers = buildSecurityHeaders();
+    const fixtureHeaders = buildSecurityHeaders({ frameAncestors: "'self'" });
 
     return [
       {
