@@ -9,7 +9,6 @@ import {
   type AutoPublishIdentity, type AutoPublishRepository, type RankedBatch,
 } from "./autoPublishPolicy";
 import { catalogueEntries } from "./entries";
-import { getCatalogue, getFrameAllowlist } from "./index";
 import { buildSecurityHeaders } from "@/lib/security/headers";
 import { getLatestQualificationSet, type QualificationSet } from "./qualificationEvidence";
 import { runtimeCatalogueSchema } from "./runtimeSchema";
@@ -530,9 +529,11 @@ export function getAutoPublicationProof(actor: AutoPublishActor, revision: strin
     currentProofHead(db, row);
     const snapshot = stagedSnapshot(db, row);
     const { entries } = requirePublicProjection(db, row, snapshot);
-    const contentSecurityPolicy = buildSecurityHeaders(
-      getFrameAllowlist([...getCatalogue({ includeEvaluation: true }), ...entries]),
-    )["Content-Security-Policy"];
+    // The production policy allows any https frame, so each entry must still be a plain https origin to be framable under it.
+    for (const entry of entries) {
+      if (new URL(entry.canonicalUrl).protocol !== "https:") throw new AutoPublicationConflict("Release entry cannot be framed under the production policy");
+    }
+    const contentSecurityPolicy = buildSecurityHeaders()["Content-Security-Policy"];
     const release: CommitResult = JSON.parse(String(row.result_json));
     return {
       status: "pending" as const, revision, expectedRevision: row.expected_revision, entryCount: entries.length,

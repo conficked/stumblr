@@ -947,7 +947,7 @@ test("auto routes isolate authorities, enforce JSON bounds, and reject caller-su
   expect(ids()).toEqual([]);
   const proofView = await proof(post(auto, { action: "read", releaseRevision: actor().revision }));
   expect(await proofView.json()).toMatchObject({
-    ok: true, status: "pending", contentSecurityPolicy: expect.stringContaining("https://chromatic-memory.example"),
+    ok: true, status: "pending", contentSecurityPolicy: expect.stringContaining("frame-src 'self' https:"),
   });
   const rollbackBody = { releaseRevision: actor().revision, failedIds: ["chromatic-memory"] };
   expect((await rollback(post(auto, { ...rollbackBody, entries: [manualEntry()] }))).status).toBe(400);

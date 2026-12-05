@@ -1,8 +1,9 @@
-export function buildSecurityHeaders(
-  frameAllowlist: string[],
-  opts?: { frameAncestors?: "'none'" | "'self'" },
-) {
-  const frameSrc = ["'self'", ...frameAllowlist].join(" ");
+// Compact on purpose: a per-origin list grows with the catalogue and pushed response headers past
+// Render's router limit (502s). Catalogue embeds are gated by server-side entry validation
+// (framePolicies.ts), a sandboxed iframe and https-only origins, so any https frame is allowed here.
+export const FRAME_SRC = "'self' https:";
+
+export function buildSecurityHeaders(opts?: { frameAncestors?: "'none'" | "'self'" }) {
   const frameAncestors = opts?.frameAncestors ?? "'none'";
 
   return {
@@ -12,7 +13,7 @@ export function buildSecurityHeaders(
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: https:",
       "font-src 'self' data:",
-      `frame-src ${frameSrc}`,
+      `frame-src ${FRAME_SRC}`,
       "connect-src 'self' https:",
       "base-uri 'self'",
       "form-action 'none'",

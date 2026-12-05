@@ -5,14 +5,11 @@ import {
   readPrivateAccessConfig,
 } from "@/lib/security/privateAccess";
 
-import { getCatalogue, getFrameAllowlist } from "@/lib/catalogue";
-import { readRuntimeCatalogue } from "@/lib/catalogue/runtimeStore";
 import { buildSecurityHeaders } from "@/lib/security/headers";
 function approvedResponse(request: NextRequest) {
   const response = NextResponse.next();
   if (!request.nextUrl.pathname.startsWith("/fixtures/")) {
-    const entries = getCatalogue({ includeEvaluation: true }).concat(readRuntimeCatalogue().entries);
-    response.headers.set("Content-Security-Policy", buildSecurityHeaders(getFrameAllowlist(entries))["Content-Security-Policy"]);
+    response.headers.set("Content-Security-Policy", buildSecurityHeaders()["Content-Security-Policy"]);
   }
   return response;
 }
