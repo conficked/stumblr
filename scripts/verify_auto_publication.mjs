@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
+
+const retryFetch = createRequire(import.meta.url)("./ci/retry-fetch.cjs");
 import { HARNESS_PATH, observeCandidates } from "./qualify_review_candidates.mjs";
 import { LOAD_TIMEOUT_MS } from "../src/components/frame-host/framePolicies.ts";
 
@@ -42,9 +45,9 @@ function validateCatalogue(value, revision) {
 }
 
 async function readLiveCatalogue(base, revision) {
-  const response = await fetch(new URL("/api/catalogue", base), {
-    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15_000),
-  });
+  const response = await retryFetch(new URL("/api/catalogue", base), {
+    cache: "no-store", redirect: "error",
+  }, { timeoutMs: 15_000 });
   if (!response.ok) throw new Error("Live catalogue is unavailable");
   const catalogue = await response.json();
   validateCatalogue(catalogue, revision);

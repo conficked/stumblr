@@ -24,7 +24,7 @@ jobs:
   release:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,19 +41,19 @@ jobs:
       - name: Request server preview
         id: preview
         uses: actions/github-script@v9
-        timeout-minutes: 4
+        timeout-minutes: 15
         env:
           MODE: ${{ inputs.mode }}
         with:
           script: |
             const retryFetch = require('./scripts/ci/retry-fetch.cjs');
             const fs = require('node:fs');
-            const token = await core.getIDToken('https://stumblr.dev/catalogue-auto-publish');
-            const response = await retryFetch('https://stumblr.dev/api/catalogue/auto/preview', {
+            const audience = 'https://stumblr.dev/catalogue-auto-publish';
+            const response = await retryFetch('https://stumblr.dev/api/catalogue/auto/preview', async () => ({
               method: 'POST', redirect: 'error',
-              headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+              headers: { Authorization: `Bearer ${await core.getIDToken(audience)}`, 'Content-Type': 'application/json' },
               body: JSON.stringify({ requestedCap: 20 }),
-            });
+            }));
             if (!response.ok) throw new Error(`Preview rejected (${response.status})`);
             const preview = await response.json();
             const { rolloutStage, additions, counts, recovery } = preview;
@@ -84,7 +84,7 @@ jobs:
         id: commit
         if: steps.preview.outputs.publish == 'true'
         uses: actions/github-script@v9
-        timeout-minutes: 4
+        timeout-minutes: 25
         with:
           script: |
             const retryFetch = require('./scripts/ci/retry-fetch.cjs');
@@ -96,12 +96,12 @@ jobs:
             if (recovery) {
               release = recovery.release;
             } else {
-              const token = await core.getIDToken('https://stumblr.dev/catalogue-auto-publish');
-              const response = await retryFetch('https://stumblr.dev/api/catalogue/auto/commit', {
+              const audience = 'https://stumblr.dev/catalogue-auto-publish';
+              const response = await retryFetch('https://stumblr.dev/api/catalogue/auto/commit', async () => ({
                 method: 'POST', redirect: 'error',
-                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                headers: { Authorization: `Bearer ${await core.getIDToken(audience)}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ proposalId, expectedRevision, contentHash }),
-              });
+              }));
               if (!response.ok) throw new Error(`Commit rejected (${response.status})`);
               const { ok, ...committed } = await response.json();
               if (!ok) throw new Error('Commit was not accepted');
@@ -153,7 +153,7 @@ jobs:
         id: proof_input
         if: steps.commit.outputs.status == 'published'
         uses: actions/github-script@v9
-        timeout-minutes: 4
+        timeout-minutes: 15
         env:
           RELEASE_REVISION: ${{ steps.commit.outputs.revision }}
         with:
@@ -161,12 +161,12 @@ jobs:
             const retryFetch = require('./scripts/ci/retry-fetch.cjs');
             const fs = require('node:fs');
             const releaseRevision = process.env.RELEASE_REVISION;
-            const token = await core.getIDToken('https://stumblr.dev/catalogue-auto-publish');
-            const response = await retryFetch('https://stumblr.dev/api/catalogue/auto/proof', {
+            const audience = 'https://stumblr.dev/catalogue-auto-publish';
+            const response = await retryFetch('https://stumblr.dev/api/catalogue/auto/proof', async () => ({
               method: 'POST', redirect: 'error',
-              headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+              headers: { Authorization: `Bearer ${await core.getIDToken(audience)}`, 'Content-Type': 'application/json' },
               body: JSON.stringify({ releaseRevision, action: 'read' }),
-            });
+            }));
             if (!response.ok) throw new Error(`Provisional catalogue unavailable (${response.status})`);
             const stage = await response.json();
             if (!stage.ok || stage.status !== 'pending' || stage.revision !== releaseRevision) throw new Error('Invalid provisional catalogue');
@@ -174,7 +174,7 @@ jobs:
       - name: Prove the fresh additions on desktop and mobile
         id: proof
         if: steps.commit.outputs.status == 'published'
-        timeout-minutes: 7
+        timeout-minutes: 15
         env:
           REVISION: ${{ steps.commit.outputs.revision }}
           CANDIDATE_IDS: ${{ steps.commit.outputs.addedIds }}
@@ -195,7 +195,7 @@ jobs:
         id: rollback
         if: steps.proof.outputs.rollback == 'true'
         uses: actions/github-script@v9
-        timeout-minutes: 4
+        timeout-minutes: 15
         with:
           script: |
             const retryFetch = require('./scripts/ci/retry-fetch.cjs');
@@ -212,12 +212,12 @@ jobs:
                 removed.some(id => !release.addedIds.includes(id)) || (deferredIds.length && removed.length >= release.addedIds.length)) {
               throw new Error('Rollback requires failing or deferred IDs from this release');
             }
-            const token = await core.getIDToken('https://stumblr.dev/catalogue-auto-publish');
-            const response = await retryFetch('https://stumblr.dev/api/catalogue/auto/rollback', {
+            const audience = 'https://stumblr.dev/catalogue-auto-publish';
+            const response = await retryFetch('https://stumblr.dev/api/catalogue/auto/rollback', async () => ({
               method: 'POST', redirect: 'error',
-              headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+              headers: { Authorization: `Bearer ${await core.getIDToken(audience)}`, 'Content-Type': 'application/json' },
               body: JSON.stringify({ releaseRevision, failedIds, ...(deferredIds.length ? { deferredIds } : {}) }),
-            });
+            }));
             if (!response.ok) throw new Error(`Rollback rejected (${response.status})`);
             const rollback = await response.json();
             if (!rollback.ok || rollback.revision !== `${releaseRevision}:rollback` ||
@@ -230,7 +230,7 @@ jobs:
         id: complete
         if: always() && steps.commit.outputs.status == 'published' && steps.proof.outputs.rollback != 'true'
         uses: actions/github-script@v9
-        timeout-minutes: 4
+        timeout-minutes: 15
         env:
           RELEASE_REVISION: ${{ steps.commit.outputs.revision }}
           PROOF_OUTCOME: ${{ steps.proof.outputs.outcome }}
@@ -241,12 +241,12 @@ jobs:
             const dir = process.env.REPORT_DIR;
             const releaseRevision = process.env.RELEASE_REVISION;
             const action = process.env.PROOF_OUTCOME === 'verified' ? 'verified' : 'unverified';
-            const token = await core.getIDToken('https://stumblr.dev/catalogue-auto-publish');
-            const response = await retryFetch('https://stumblr.dev/api/catalogue/auto/proof', {
+            const audience = 'https://stumblr.dev/catalogue-auto-publish';
+            const response = await retryFetch('https://stumblr.dev/api/catalogue/auto/proof', async () => ({
               method: 'POST', redirect: 'error',
-              headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+              headers: { Authorization: `Bearer ${await core.getIDToken(audience)}`, 'Content-Type': 'application/json' },
               body: JSON.stringify({ releaseRevision, action }),
-            });
+            }));
             if (!response.ok) throw new Error(`Proof outcome rejected (${response.status})`);
             const result = await response.json();
             if (!result.ok || result.revision !== releaseRevision || result.status !== action) throw new Error('Invalid proof outcome');
@@ -265,7 +265,7 @@ jobs:
         id: public_check
         if: always() && (steps.complete.outputs.activated == 'true' || steps.rollback.outputs.activated == 'true' || steps.commit.outputs.public_check == 'true')
         uses: actions/github-script@v9
-        timeout-minutes: 4
+        timeout-minutes: 25
         with:
           script: |
             const retryFetch = require('./scripts/ci/retry-fetch.cjs');
@@ -303,12 +303,12 @@ jobs:
               writeDecision('public_correction_pending', 'pending');
             }
 
-            const token = await core.getIDToken('https://stumblr.dev/catalogue-auto-publish');
-            const settle = action => retryFetch('https://stumblr.dev/api/catalogue/auto/proof', {
+            const audience = 'https://stumblr.dev/catalogue-auto-publish';
+            const settle = action => retryFetch('https://stumblr.dev/api/catalogue/auto/proof', async () => ({
               method: 'POST', redirect: 'error',
-              headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+              headers: { Authorization: `Bearer ${await core.getIDToken(audience)}`, 'Content-Type': 'application/json' },
               body: JSON.stringify({ releaseRevision: release.revision, action }),
-            }, { timeoutMs: 20_000 });
+            }), { timeoutMs: 20_000 });
             let response = await settle(action);
             if (action === 'confirm_public' && response.status === 409) {
               action = 'reject_public';
