@@ -1,19 +1,27 @@
-// The Render origin behind Cloudflare intermittently answers 502/503/504 for a few seconds.
-// Every auto-publication endpoint replays idempotently, so these responses and network errors are retried.
+// The Render router intermittently answers 502/503/504 for up to about five minutes.
+// Auto-publication and collection endpoints replay idempotently, so these
+// responses and network errors are retried. 400/401/403/404/422 are returned as-is.
+// Pass `init` as an async function to remint a short-lived OIDC token per attempt.
 const RETRYABLE = new Set([502, 503, 504]);
+const DEFAULT_DELAYS_MS = [3_000, 5_000, 10_000, 20_000, 30_000, 60_000, 60_000, 60_000, 60_000];
 
-module.exports = async function retryFetch(url, init = {}, { timeoutMs = 30_000, delaysMs = [3_000, 10_000], log = console.log } = {}) {
+async function retryFetch(url, init = {}, { timeoutMs = 30_000, delaysMs = DEFAULT_DELAYS_MS, log = console.log } = {}) {
   for (let attempt = 0; ; attempt++) {
     let failure;
+    const requestInit = typeof init === "function" ? await init() : { ...init };
     try {
-      const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+      const response = await fetch(url, { ...requestInit, signal: AbortSignal.timeout(timeoutMs) });
       if (!RETRYABLE.has(response.status) || attempt >= delaysMs.length) return response;
       failure = `HTTP ${response.status}`;
     } catch (error) {
       if (attempt >= delaysMs.length) throw error;
       failure = error.message;
     }
-    log(`${init.method ?? 'GET'} ${url} failed (${failure}); retrying in ${delaysMs[attempt] / 1000}s`);
+    log(`${requestInit.method ?? "GET"} ${url} failed (${failure}); retrying in ${delaysMs[attempt] / 1000}s`);
     await new Promise(resolve => setTimeout(resolve, delaysMs[attempt]));
   }
-};
+}
+
+retryFetch.DEFAULT_DELAYS_MS = DEFAULT_DELAYS_MS;
+retryFetch.RETRYABLE = RETRYABLE;
+module.exports = retryFetch;
