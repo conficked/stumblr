@@ -1071,3 +1071,40 @@ test("scheduled preview retries spend the raw evidence retention budget only onc
   expect(retried.retention).toEqual(first.retention);
   expect(db.prepare("SELECT count(*) AS count FROM runtime_http_evidence").get()?.count).toBe(5);
 });
+
+test("a candidate that stays unproven across three distinct runs is quarantined", async () => {
+  const api = await publisher();
+  const old = manualEntry();
+  installRuntimeCatalogue({ entries: [old] }, { revision: manualRevision, issuedAt: 1_776_000_000 });
+  seedReading();
+  seedCandidate("forest-acoustics", "Listening to the acoustics of forests");
+
+  // Run 1: deferred alongside a verified addition -> stays pending_review
+  const run1 = actor("501", 1_776_000_010);
+  const p1 = api.createAutoPublicationPreview(run1, 5);
+  const r1 = api.commitAutoPublicationPreview(run1, p1.proposalId, p1.expectedRevision, p1.contentHash);
+  api.rollbackFreshAdditions(run1, r1.revision!, [], ["chromatic-memory"]);
+  api.completeAutoPublicationPublicCheck(run1, r1.revision!, "confirmed");
+  expect(openOpsDb().prepare("SELECT status FROM discovery_candidates WHERE id = 'chromatic-memory'").get()?.status).toBe("pending_review");
+
+  // Run 2 (with two attempts on the same runId): still counts as 1 run -> total 2, stays pending_review
+  const run2 = actor("502", 1_776_000_020);
+  const p2 = api.createAutoPublicationPreview(run2, 5);
+  const r2 = api.commitAutoPublicationPreview(run2, p2.proposalId, p2.expectedRevision, p2.contentHash);
+  api.completeAutoPublicationProof(run2, r2.revision!, "unverified");
+  const run2Retry = { ...run2, revision: `${sha}:502:2`, runAttempt: 2 };
+  api.completeAutoPublicationProof(run2Retry, r2.revision!, "unverified");
+  expect(openOpsDb().prepare("SELECT status FROM discovery_candidates WHERE id = 'chromatic-memory'").get()?.status).toBe("pending_review");
+
+  // Run 3: 3rd distinct unproven run -> auto-quarantined
+  const run3 = actor("503", 1_776_000_030);
+  const p3 = api.createAutoPublicationPreview(run3, 5);
+  const r3 = api.commitAutoPublicationPreview(run3, p3.proposalId, p3.expectedRevision, p3.contentHash);
+  api.completeAutoPublicationProof(run3, r3.revision!, "unverified");
+  expect(openOpsDb().prepare("SELECT status FROM discovery_candidates WHERE id = 'chromatic-memory'").get()?.status).toBe("quarantined");
+
+  // Run 4: no longer admitted
+  const run4 = actor("504", 1_776_000_040);
+  const p4 = api.createAutoPublicationPreview(run4, 5);
+  expect(p4.additions).toEqual([]);
+});

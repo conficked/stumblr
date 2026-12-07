@@ -254,6 +254,15 @@ jobs:
             if (action === 'unverified') {
               decision.status = 'unverified';
               fs.writeFileSync(`${dir}/decision.json`, JSON.stringify(decision, null, 2));
+              let observedCandidates = false;
+              try {
+                const proof = JSON.parse(fs.readFileSync(`${dir}/proof.json`, 'utf8'));
+                observedCandidates = Array.isArray(proof.candidates) && proof.candidates.length > 0;
+              } catch {}
+              if (observedCandidates) {
+                core.warning('Production proof observed only unproven addition(s); the staged release was not activated.');
+                return;
+              }
               core.setFailed('Production proof was incomplete. The staged release was not activated.');
               return;
             }

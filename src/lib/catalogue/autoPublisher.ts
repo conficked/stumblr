@@ -24,6 +24,7 @@ type Snapshot = ReturnType<typeof runtimeCatalogueSchema.parse>;
 type Row = Record<string, SQLOutputValue>;
 type Head = ReturnType<typeof readCatalogueHead>;
 const emptySnapshot: Snapshot = { entries: [] };
+const MAX_UNVERIFIED_PROOF_ATTEMPTS = 3;
 const digest = (payload: string) => createHash("sha256").update(payload).digest("hex");
 
 type Tally = {
@@ -558,11 +559,39 @@ export function completeAutoPublicationProof(actor: AutoPublishActor, revision: 
       beginPublicCheck(db, row);
     }
     setProofStatus(db, row, outcome, actor);
+    if (outcome === "unverified") {
+      const release: CommitResult = JSON.parse(String(row.result_json));
+      const snapshot = stagedSnapshot(db, row);
+      const repeated = snapshot.entries.filter(
+        entry => release.addedIds.includes(entry.id) && countUnverifiedProofRuns(db, entry.id) >= MAX_UNVERIFIED_PROOF_ATTEMPTS,
+      );
+      if (repeated.length) {
+        quarantineFreshCandidates(db, repeated, revision, new Date().toISOString(), true, "Repeated unproven production proof");
+      }
+    }
     return { status: outcome, revision };
   });
 }
 
-function quarantineFreshCandidates(db: OpsDb, targets: ReviewedRuntimeEntry[], releaseRevision: string, now: string, pendingOnly = false) {
+function countUnverifiedProofRuns(db: OpsDb, candidateId: string): number {
+  const row = db.prepare(`SELECT COUNT(DISTINCT run_id) AS count FROM (
+    SELECT p.actor_run_id AS run_id
+    FROM auto_publication_proposals AS p, json_each(p.result_json, '$.addedIds') AS added
+    WHERE p.status = 'published' AND p.proof_status = 'unverified' AND added.value = ?
+    UNION
+    SELECT p.actor_run_id AS run_id
+    FROM auto_publication_audit AS a
+    JOIN auto_publication_proposals AS p ON p.proposal_id = a.proposal_id,
+      json_each(a.result_json, '$.deferredIds') AS deferred
+    WHERE a.operation = 'rollback' AND json_type(a.result_json, '$.deferredIds') = 'array' AND deferred.value = ?
+  )`).get(candidateId, candidateId);
+  return Number(row?.count ?? 0);
+}
+
+function quarantineFreshCandidates(
+  db: OpsDb, targets: ReviewedRuntimeEntry[], releaseRevision: string, now: string, pendingOnly = false,
+  reasonPrefix = "Fresh production proof failure",
+) {
   const status = db.prepare("SELECT status FROM discovery_candidates WHERE id = ? AND canonical_url = ?");
   const quarantine = db.prepare("UPDATE discovery_candidates SET status = 'quarantined', updated_at = ? WHERE id = ? AND status != 'quarantined'");
   const history = db.prepare(`INSERT INTO review_history (entity_type, entity_id, from_status, to_status, actor, note, at)
@@ -573,7 +602,7 @@ function quarantineFreshCandidates(db: OpsDb, targets: ReviewedRuntimeEntry[], r
       throw new AutoPublicationConflict("Fresh candidate review state changed");
     }
     if (Number(quarantine.run(now, entry.id).changes)) {
-      history.run(entry.id, candidate.status, entry.provenance.reviewer, `Fresh production proof failure in ${releaseRevision}`, now);
+      history.run(entry.id, candidate.status, entry.provenance.reviewer, `${reasonPrefix} in ${releaseRevision}`, now);
     }
   }
 }
@@ -601,6 +630,12 @@ export function completeAutoPublicationPublicCheck(actor: AutoPublishActor, rele
       installVerifiedCandidates(db, survivors, revision, now);
       const deferred = new Set(rollback?.deferredIds ?? []);
       quarantineFreshCandidates(db, initial.entries.filter(entry => failedIds.has(entry.id) && !deferred.has(entry.id)), releaseRevision, now, true);
+      const repeatedDeferred = initial.entries.filter(
+        entry => deferred.has(entry.id) && countUnverifiedProofRuns(db, entry.id) >= MAX_UNVERIFIED_PROOF_ATTEMPTS,
+      );
+      if (repeatedDeferred.length) {
+        quarantineFreshCandidates(db, repeatedDeferred, releaseRevision, now, true, "Repeated unproven production proof");
+      }
     }
     db.prepare("UPDATE auto_publication_proposals SET public_check = ? WHERE proposal_id = ?").run(outcome, row.proposal_id);
     return { publicCheck: outcome, revision };
