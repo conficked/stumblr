@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Image from "next/image";
 import { Clock3, Flag, Link2, Menu, Tags, ThumbsUp } from "lucide-react";
 import { getCatalogue } from "@/lib/catalogue";
 import { runtimeCatalogueSchema } from "@/lib/catalogue/runtimeSchema";
@@ -18,6 +17,7 @@ import { normalizeDeckScope } from "@/lib/sampler/discoveryDeck";
 import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { BottomDock } from "./BottomDock";
+import { StumblrSymbol } from "./StumblrMark";
 import { TopControls } from "./TopControls";
 import { HistoryDrawer } from "./HistoryDrawer";
 import { SavesDrawer } from "./SavesDrawer";
@@ -313,13 +313,7 @@ export function ExplorerApp({ catalogueOverride, modeLabel }: ExplorerAppProps) 
         <div className="mx-auto flex items-center justify-between gap-2 px-3 py-2 md:px-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Image
-                src="/brand/stumblr-symbol.svg"
-                alt=""
-                width={28}
-                height={28}
-                className="h-7 w-7 shrink-0"
-              />
+              <StumblrSymbol className="h-7 w-7 shrink-0" />
               <h1 className="text-lg font-semibold leading-none text-white md:text-xl">Stumblr</h1>
             </div>
             <p data-testid="brand-tagline" className="mt-1 max-w-sm text-[11px] leading-snug text-zinc-400">Explore the internet as your forefathers intended</p>
