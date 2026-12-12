@@ -77,4 +77,52 @@ describe("retryFetch", () => {
       /socket hang up/,
     );
   });
+
+  it("retries when reading the response body times out and returns a detached body", async () => {
+    let calls = 0;
+    globalThis.fetch = async (_url, init) => {
+      calls += 1;
+      if (calls === 1) {
+        const stream = new ReadableStream({
+          start(controller) {
+            const keepAlive = setTimeout(() => {}, 5_000);
+            init.signal.addEventListener("abort", () => {
+              clearTimeout(keepAlive);
+              controller.error(init.signal.reason);
+            });
+          },
+        });
+        return new Response(stream, { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    const response = await retryFetch("https://example.test/preview", { method: "POST" }, {
+      timeoutMs: 25,
+      delaysMs: [5, 5],
+      log: () => {},
+    });
+    assert.equal(calls, 2);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+  });
+
+  it("retries transient init errors such as OIDC token fetches", async () => {
+    let initCalls = 0;
+    globalThis.fetch = async () => new Response(JSON.stringify({ ok: true }), { status: 200 });
+    const response = await retryFetch("https://example.test/", async () => {
+      initCalls += 1;
+      if (initCalls === 1) throw new Error("OIDC timeout");
+      return { method: "POST", headers: { Authorization: "Bearer ok" } };
+    }, { delaysMs: [5], log: () => {} });
+    assert.equal(initCalls, 2);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+  });
+
+  it("handles 204 no-content responses without throwing", async () => {
+    globalThis.fetch = async () => new Response(null, { status: 204 });
+    const response = await retryFetch("https://example.test/", {}, { delaysMs: [5] });
+    assert.equal(response.status, 204);
+    assert.equal(await response.text(), "");
+  });
 });
