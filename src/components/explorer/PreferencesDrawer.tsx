@@ -8,7 +8,22 @@ type PreferencesDrawerProps = {
   onClearTopics: () => void;
 };
 
-const TOPIC_OPTIONS: Topic[] = ["art", "science", "maps", "music", "games", "culture", "archives", "education", "nature", "tech"];
+export const TOPIC_OPTIONS: readonly Topic[] = [
+  "art", "science", "maps", "music", "games", "culture", "archives", "education", "nature", "tech",
+];
+
+export const TOPIC_COLORS: Record<Topic, string> = {
+  art: "var(--tag-art)",
+  science: "var(--tag-science)",
+  maps: "var(--tag-maps)",
+  music: "var(--tag-music)",
+  games: "var(--tag-games)",
+  culture: "var(--tag-culture)",
+  archives: "var(--tag-archives)",
+  education: "var(--tag-education)",
+  nature: "var(--tag-nature)",
+  tech: "var(--tag-tech)",
+};
 
 export function PreferencesDrawer({ topics, onToggleTopic, onClearTopics }: PreferencesDrawerProps) {
   return (
@@ -27,13 +42,21 @@ export function PreferencesDrawer({ topics, onToggleTopic, onClearTopics }: Pref
               type="button"
               aria-pressed={selected}
               onClick={() => onToggleTopic(topic)}
-              className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium capitalize transition duration-150 active:scale-[0.96] ${
+              className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm font-medium capitalize transition-all duration-150 active:scale-[0.95] ${
                 selected
-                  ? "fx-chip border-[var(--cta)] bg-[var(--cta)] text-white"
-                  : "border-[color:var(--ui-border)] bg-white text-[var(--text-main)] hover:bg-[color:var(--surface-soft)]"
+                  ? "fx-chip border-[var(--cta)] bg-[var(--cta)] text-white shadow-[0_2px_0_#9e2206]"
+                  : "border-[color:var(--ui-border)] bg-white text-[var(--text-main)] shadow-[0_1px_0_rgba(0,0,0,0.05)] hover:-translate-y-0.5 hover:border-[#adb5c0] hover:bg-[color:var(--surface-soft)]"
               }`}
             >
-              {selected ? <Check className="mr-1.5 h-4 w-4" /> : null}
+              {selected ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="h-2.5 w-2.5 rounded-full"
+                  style={{ backgroundColor: TOPIC_COLORS[topic] }}
+                />
+              )}
               {topic}
             </button>
           );

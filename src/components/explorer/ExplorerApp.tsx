@@ -341,7 +341,13 @@ export function ExplorerApp({ catalogueOverride, modeLabel }: ExplorerAppProps) 
           </Button>
 
           <div className="hidden items-center gap-1 md:flex">
-            <Button size="sm" variant="toolbar" aria-label="Open topics" onClick={() => setOpenPrefs(true)}>
+            <Button
+              size="sm"
+              variant="toolbar"
+              aria-label="Open topics"
+              onClick={() => setOpenPrefs(true)}
+              className={clientState.preferences.topics.length > 0 ? "bg-white/12 text-white ring-1 ring-inset ring-[var(--cta)]/70" : undefined}
+            >
               <Tags className="mr-1 h-4 w-4" /> Topics{clientState.preferences.topics.length > 0 ? ` (${clientState.preferences.topics.length})` : ""}
             </Button>
             <Button size="sm" variant="toolbar" aria-label="Open liked" onClick={() => setOpenSaves(true)}>
@@ -489,6 +495,15 @@ export function ExplorerApp({ catalogueOverride, modeLabel }: ExplorerAppProps) 
             phase={phase}
             token={token}
             message={note}
+            onStumbl={applyNext}
+            nextDisabled={waitingForCatalogue}
+            topics={clientState.preferences.topics}
+            onToggleTopic={toggleTopic}
+            onClearTopics={clearTopics}
+            likedCount={clientState.saves.length}
+            historyCount={clientState.history.length}
+            onOpenLiked={() => setOpenSaves(true)}
+            onOpenHistory={() => setOpenHistory(true)}
             onReady={(currentToken) => {
               const next = frameCycle.resolveLoad(currentToken, { kind: "ready" });
               setPhase(next.phase);
@@ -537,7 +552,7 @@ export function ExplorerApp({ catalogueOverride, modeLabel }: ExplorerAppProps) 
               role="tab"
               aria-selected={menuTab === tab}
               onClick={() => setMenuTab(tab)}
-              className={`min-h-10 flex-1 whitespace-nowrap rounded px-3 text-sm font-medium ${menuTab === tab ? "bg-white text-[var(--text-main)] shadow-sm" : "text-[var(--ui-muted)]"}`}
+              className={`min-h-10 flex-1 cursor-pointer whitespace-nowrap rounded px-2 text-xs font-medium transition sm:px-3 sm:text-sm ${menuTab === tab ? "bg-white text-[var(--text-main)] shadow-sm" : "text-[var(--ui-muted)] hover:text-[var(--text-main)]"}`}
             >
               {label}
             </button>

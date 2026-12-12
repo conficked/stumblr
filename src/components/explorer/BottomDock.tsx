@@ -24,10 +24,25 @@ export function BottomDock({ liked, nextDisabled, onNext, onLike, onNotForMe }: 
         <Button size="lg" variant="primary" onClick={() => { spin(); onNext(); }} disabled={nextDisabled} aria-label="Stumbl" title="Stumbl" className="col-span-2 whitespace-nowrap px-2 text-base font-semibold">
           <span className="mr-2 inline-flex"><Replay count={spins} effect="fx-spin"><StumblrMark className="h-6 w-6" /></Replay></span> Stumbl
         </Button>
-        <Button size="lg" variant="toolbar" onClick={() => { pop(); onLike(); }} aria-label="Like" aria-pressed={liked} title={liked ? "Liked" : "Like"}>
+        <Button
+          size="lg"
+          variant="toolbar"
+          onClick={() => { pop(); onLike(); }}
+          aria-label="Like"
+          aria-pressed={liked}
+          title={liked ? "Liked" : "Like"}
+          className={liked ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-inset ring-emerald-400/40 hover:bg-emerald-500/25" : "hover:text-emerald-200"}
+        >
           <Replay count={pops} effect="fx-pop"><ThumbsUp className="h-6 w-6" fill={liked ? "currentColor" : "none"} /></Replay>
         </Button>
-        <Button size="lg" variant="toolbar" onClick={() => { nudge(); onNotForMe(); }} aria-label="Not for me" title="Not for me">
+        <Button
+          size="lg"
+          variant="toolbar"
+          onClick={() => { nudge(); onNotForMe(); }}
+          aria-label="Not for me"
+          title="Not for me"
+          className="hover:bg-rose-500/15 hover:text-rose-200"
+        >
           <Replay count={nudges} effect="fx-nudge"><ThumbsDown className="h-6 w-6" /></Replay>
         </Button>
       </div>
