@@ -10,8 +10,7 @@ import {
 } from "./framePolicies";
 import { FramePhase } from "./useFrameCycle";
 import { Button } from "@/components/ui/button";
-import { Replay, useReplay } from "@/components/ui/replay";
-import { StumblrMark, StumblrSymbol } from "@/components/explorer/StumblrMark";
+import { StumblrSymbol } from "@/components/explorer/StumblrMark";
 import { TOPIC_COLORS, TOPIC_OPTIONS } from "@/components/explorer/PreferencesDrawer";
 
 type FrameHostProps = {
@@ -52,7 +51,6 @@ export function FrameHost({
   onOpenHistory,
 }: FrameHostProps) {
   const timeoutIdRef = useRef<number | null>(null);
-  const [heroSpins, spinHero] = useReplay();
   const outcome = entry?.fixtureOutcome;
 
   useEffect(() => {
@@ -78,7 +76,6 @@ export function FrameHost({
   if (!entry) {
     const triggerStumbl = () => {
       if (!onStumbl || nextDisabled) return;
-      spinHero();
       onStumbl();
     };
     return (
@@ -110,30 +107,9 @@ export function FrameHost({
           <h2 className="mt-1.5 max-w-lg text-xl font-bold tracking-tight text-[var(--text-main)] sm:mt-2 sm:text-3xl">
             The internet’s a big place. Take a wrong turn.
           </h2>
-          <p className="mt-2 max-w-md text-sm text-[var(--ui-muted)] sm:mt-2.5 sm:text-base">
-            One button, one weird corner of the web at a time.{" "}
-            <span className="font-medium text-[var(--text-main)]">Press Stumbl to begin.</span>
+          <p className="mt-2 max-w-md text-sm font-medium text-[var(--ui-muted)] sm:mt-2.5 sm:text-base">
+            Press Stumbl to begin.
           </p>
-
-          {onStumbl ? (
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-3 sm:mt-6">
-              <Button
-                variant="primary"
-                size="lg"
-                onClick={triggerStumbl}
-                disabled={nextDisabled}
-                aria-label="Stumbl"
-                className="h-12 rounded-md px-8 text-base font-semibold shadow-[0_4px_0_#9e2206,0_14px_28px_-10px_rgba(230,53,11,0.55)] hover:-translate-y-0.5 hover:shadow-[0_5px_0_#9e2206,0_18px_32px_-10px_rgba(230,53,11,0.6)] active:translate-y-[2px] active:shadow-[0_1px_0_#9e2206] sm:h-14 sm:px-9 sm:text-lg"
-              >
-                <span className="mr-2.5 inline-flex">
-                  <Replay count={heroSpins} effect="fx-spin">
-                    <StumblrMark className="h-5 w-5 sm:h-6 sm:w-6" />
-                  </Replay>
-                </span>
-                Stumbl
-              </Button>
-            </div>
-          ) : null}
 
           {onToggleTopic ? (
             <div className="mt-6 w-full max-w-xl border-t border-[color:var(--ui-border)]/70 pt-5 sm:mt-8 sm:pt-6">
