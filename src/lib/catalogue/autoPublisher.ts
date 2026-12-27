@@ -5,12 +5,12 @@ import { openOpsDb, type OpsDb } from "@/lib/db/client";
 import type { AutoPublishActor } from "@/lib/security/cataloguePublisher";
 import { buildAutoPublishedEntry, type ReviewedRuntimeEntry } from "./autoPublishEntry";
 import {
-  AUTO_POLICY_VERSION, evaluateAutoPublishCandidate, rankAutoPublishBatch, sanitizeAutoPublishTitle,
+  AUTO_POLICY_VERSION, buildDuplicateIndex, evaluateAutoPublishCandidate, rankAutoPublishBatch, sanitizeAutoPublishTitle,
   type AutoPublishIdentity, type AutoPublishRepository, type RankedBatch,
 } from "./autoPublishPolicy";
 import { catalogueEntries } from "./entries";
 import { buildSecurityHeaders } from "@/lib/security/headers";
-import { getLatestQualificationSet, type QualificationSet } from "./qualificationEvidence";
+import { prepareQualificationLookup, type QualificationSet } from "./qualificationEvidence";
 import { runtimeCatalogueSchema } from "./runtimeSchema";
 import { pruneEvidenceInTransaction, type RetentionResult } from "./evidenceRetention";
 import { screenedDestinationSchema } from "./screenedDestination";
@@ -166,6 +166,8 @@ function publicationInputs(db: OpsDb, snapshot: Snapshot, now: string) {
   };
   const bundled = catalogueEntries.map(identity);
   const runtime = snapshot.entries.map(identity);
+  const duplicateIndex = buildDuplicateIndex([...bundled, ...runtime]);
+  const getLatestQualificationSet = prepareQualificationLookup();
   return (row: Row) => {
     const id = String(row.id);
     const qualification = getLatestQualificationSet(id);
@@ -177,7 +179,7 @@ function publicationInputs(db: OpsDb, snapshot: Snapshot, now: string) {
       title: trustedTitle(row, titleSignals.digest) ?? collectorDomainTitle(String(row.domain)), topics: Array.isArray(topics) ? topics.map(String) : [],
       previouslyRejected: !!priorRejection.get(id), screenedDestination: screenedDestination(row), titleSignals,
     };
-    const decision = evaluateAutoPublishCandidate({ now, candidate, qualification, repositories: findRepos(row), bundled, runtime });
+    const decision = evaluateAutoPublishCandidate({ now, candidate, qualification, repositories: findRepos(row), bundled, runtime, duplicateIndex });
     return { candidate, decision, qualification };
   };
 }
@@ -304,7 +306,36 @@ function nextDurableSnapshot(db: OpsDb, current: Snapshot, additions: ReviewedRu
   return runtimeCatalogueSchema.parse({ entries: [...current.entries.filter(entry => !quarantined.has(entry.canonicalUrl)), ...additions] });
 }
 
-export function createAutoPublicationPreview(actor: AutoPublishActor, requestedCap: number): AutoPublicationPreview {
+export function createAutoPublicationPreview(
+  actor: AutoPublishActor, requestedCap: number, maintenance = false,
+): AutoPublicationPreview {
+  const start = performance.now();
+  const preview = preparePreview(actor, requestedCap);
+  const durationMs = Math.round(performance.now() - start);
+  if (durationMs > 250 || process.env.STUMBLR_PREVIEW_WORKER) {
+    console.info(JSON.stringify({ event: "catalogue.preview", run: actor.runId, durationMs, candidates: preview.counts.considered }));
+  }
+  if ((!maintenance && actor.event !== "schedule") || preview.retention) return preview;
+
+  // A crash between transactions can replay the stored preview. Record the
+  // cleanup result atomically with the deletes, once across all run attempts.
+  const cleanupStart = performance.now();
+  const retention = catalogueTransaction(db => {
+    const previous = db.prepare(`SELECT json_extract(counts_json, '$.retention') AS retention
+      FROM auto_publication_proposals WHERE actor_event = ? AND actor_run_id = ?
+        AND json_type(counts_json, '$.retention') = 'object' ORDER BY rowid LIMIT 1`).get(actor.event, actor.runId);
+    const result: RetentionResult = previous
+      ? JSON.parse(String(previous.retention)) : pruneEvidenceInTransaction(db, new Date());
+    db.prepare(`UPDATE auto_publication_proposals SET counts_json = json_set(counts_json, '$.retention', json(?))
+      WHERE proposal_id = ?`).run(JSON.stringify(result), preview.proposalId);
+    return result;
+  });
+  console.info(JSON.stringify({ event: "catalogue.prune", run: actor.runId,
+    durationMs: Math.round(performance.now() - cleanupStart), deleted: retention.deleted }));
+  return { ...preview, retention, counts: { ...preview.counts, retention } };
+}
+
+function preparePreview(actor: AutoPublishActor, requestedCap: number): AutoPublicationPreview {
   if (!Number.isInteger(requestedCap) || requestedCap < 1 || requestedCap > 20) throw new RangeError("Auto-publish cap must be 1–20");
   return catalogueTransaction(db => {
     const committed = committedRun(db, actor);
@@ -342,14 +373,6 @@ export function createAutoPublicationPreview(actor: AutoPublishActor, requestedC
     const expectedRevision = head?.revision ?? null;
     const contentHash = digest(proposedJson);
     const counts = countDecisions(evaluated, decisions, removals.length);
-    if (actor.event === "schedule") {
-      // Save the pruning result with the proposal so retries cannot spend this
-      // run's deletion budget again, even if they use a new workflow attempt.
-      const previous = db.prepare(`SELECT json_extract(counts_json, '$.retention') AS retention
-        FROM auto_publication_proposals WHERE actor_event = 'schedule' AND actor_run_id = ?
-          AND json_type(counts_json, '$.retention') = 'object' ORDER BY rowid LIMIT 1`).get(actor.runId);
-      counts.retention = previous ? JSON.parse(String(previous.retention)) : pruneEvidenceInTransaction(db, new Date(now));
-    }
     const row = db.prepare(`INSERT INTO auto_publication_proposals (
       proposal_id, actor_revision, actor_run_id, actor_run_attempt, actor_event, actor_issued_at, expected_revision,
       policy_version, requested_cap, content_hash, proposed_snapshot_json, decisions_json, counts_json, evidence_json,

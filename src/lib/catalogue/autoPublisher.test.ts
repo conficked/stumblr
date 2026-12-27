@@ -1108,3 +1108,13 @@ test("a candidate that stays unproven across three distinct runs is quarantined"
   const p4 = api.createAutoPublicationPreview(run4, 5);
   expect(p4.additions).toEqual([]);
 });
+
+test("dispatch report skips maintenance and publish retries share one cleanup budget", async () => {
+  const api = await publisher();
+  const report = api.createAutoPublicationPreview(actor("811"), 20);
+  expect(report.retention).toBeUndefined();
+  const owner = actor("812");
+  const published = api.createAutoPublicationPreview(owner, 20, true);
+  expect(published.retention).toMatchObject({ eligible: 0, deleted: 0 });
+  expect(api.createAutoPublicationPreview(owner, 20, true)).toEqual(published);
+});

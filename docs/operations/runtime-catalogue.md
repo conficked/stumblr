@@ -52,3 +52,24 @@ Every generated entry remains `evaluation_only`; this automation does not set an
 ### Evidence retention
 
 On the first preview for each scheduled run, the server transactionally removes at most 500 superseded raw observations across qualification, runtime browser and runtime HTTP evidence. Only rows strictly older than 30 days can be deleted. The latest qualification observation per candidate/device and the latest browser and HTTP observations per runtime candidate are retained even when older. Compact health state, append-only `runtime_health_transitions`, proposals, snapshots, and publication and rollback audits remain durable. `remaining` reports eligible old observations left for later daily batches.
+
+### Preview scheduling and performance
+
+The Cloudflare Worker in `scheduler/` is the sole automatic publisher. It dispatches
+`catalogue-auto-publish.yml` in publish mode at 01:37, 17:37 and 21:37 UTC.
+Keep manual report mode available. Avoid adding a second GitHub cron for this workflow.
+Only authenticated publish requests from the workflow request maintenance. Each run
+can prune at most 500 superseded observations, even across retries. The preview and
+the cleanup record commit separately. Retrying the same run can finish interrupted cleanup.
+
+Docker uses the packaged Node worker in `.next/standalone/preview-worker.cjs`.
+Run `npm run build` before testing it. The following command exercises the worker
+through an authenticated route fixture with a temporary database.
+
+```sh
+STUMBLR_PREVIEW_WORKER="$PWD/.next/standalone/preview-worker.cjs" npm test -- src/lib/catalogue/autoPublisher.test.ts -t "auto routes isolate"
+```
+
+Correlate `catalogue.preview` and `catalogue.prune` with the GitHub run ID.
+Check `http.event_loop_lag`, `http.slow` and `catalogue.slow_transaction`
+separately. A slow transaction in the worker can coexist with fast HTTP health checks.

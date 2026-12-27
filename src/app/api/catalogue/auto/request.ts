@@ -13,7 +13,7 @@ export const catalogueRevision = z.union([
 ]);
 
 export function autoPublicationPost<Schema extends z.ZodType>(
-  schema: Schema, operation: (actor: AutoPublishActor, input: z.output<Schema>) => object,
+  schema: Schema, operation: (actor: AutoPublishActor, input: z.output<Schema>, request: Request) => object,
 ) {
   return async (request: Request) => {
     let actor: AutoPublishActor;
@@ -48,7 +48,7 @@ export function autoPublicationPost<Schema extends z.ZodType>(
     }
 
     try {
-      return Response.json({ ok: true, ...operation(actor, input) }, { headers });
+      return Response.json({ ok: true, ...await operation(actor, input, request) }, { headers });
     } catch (error) {
       if (error instanceof AutoPublicationConflict) return rejected(409);
       if (error instanceof RangeError) return rejected(400);

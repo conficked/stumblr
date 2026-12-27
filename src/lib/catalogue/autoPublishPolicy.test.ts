@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { getQualificationUrlIdentity, type QualificationSet } from "./qualificationEvidence";
 import {
-  evaluateAutoPublishCandidate, rankAutoPublishBatch,
+  buildDuplicateIndex, evaluateAutoPublishCandidate, rankAutoPublishBatch,
   type AutoPublishInput, type AutoPublishReason, type EligibleDecision,
 } from "./autoPublishPolicy";
 
@@ -398,4 +398,25 @@ describe("batch ranking", () => {
     expect(ranked.deferred).toEqual([{ decision: b, reason: "batch_duplicate" }]);
     expect(ranked.rejected).toEqual([rejected]);
   });
+});
+
+it("indexed duplicate screening preserves exhaustive rejection reasons and their order", () => {
+  const input = github();
+  const other = { domain: "unrelated.example", canonicalUrl: "https://unrelated.example/", title: "Another story" };
+  const entries = [
+    { ...other, title: "A field guide to chromatic memory revisited" },
+    { ...other, repositoryFullNames: ["Experimental/Chromatic-Memory"] },
+    { ...other, repositoryIds: ["1001"] },
+    { ...other, id: input.candidate.id },
+    { ...other, effectiveDestination: getQualificationUrlIdentity(canonicalUrl) },
+    { ...other, title: input.candidate.title, titleDigest: "a".repeat(64) },
+    { ...other, domain: "www.thoughts.example" },
+    { ...other, canonicalUrl: canonicalUrl + "#fragment" },
+    other,
+  ];
+  for (const runtime of [...entries.map(item => [item]), entries]) {
+    const full = evaluateAutoPublishCandidate({ ...input, runtime });
+    const indexed = evaluateAutoPublishCandidate({ ...input, runtime, duplicateIndex: buildDuplicateIndex(runtime) });
+    expect(indexed).toEqual(full);
+  }
 });

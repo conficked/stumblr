@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build --webpack && node scripts/verify-standalone-package.mjs",
+    "build": "next build --webpack && node scripts/build-preview-worker.mjs && node scripts/verify-standalone-package.mjs",
     "test:standalone-package": "node scripts/verify-standalone-package.mjs",
     "start": "next start",
     "lint": "eslint .",
@@ -53,6 +53,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.5",
     "jsdom": "^31.0.0",
+    "rolldown": "1.2.16",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^5.1.0"

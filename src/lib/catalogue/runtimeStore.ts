@@ -18,6 +18,7 @@ const publiclyVisible = `NOT EXISTS (
 const snapshotOrder = "issued_at DESC, (instr(revision, ':') = 0) DESC, rowid DESC";
 
 export function catalogueTransaction<T>(work: (db: OpsDb) => T): T {
+  const start = performance.now();
   const db = openOpsDb();
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -27,6 +28,9 @@ export function catalogueTransaction<T>(work: (db: OpsDb) => T): T {
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
+  } finally {
+    const durationMs = Math.round(performance.now() - start);
+    if (durationMs >= 250) console.warn(JSON.stringify({ event: "catalogue.slow_transaction", durationMs }));
   }
 }
 

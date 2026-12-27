@@ -50,7 +50,10 @@ jobs:
             const audience = 'https://stumblr.dev/catalogue-auto-publish';
             const response = await retryFetch('https://stumblr.dev/api/catalogue/auto/preview', async () => ({
               method: 'POST', redirect: 'error',
-              headers: { Authorization: `Bearer ${await core.getIDToken(audience)}`, 'Content-Type': 'application/json' },
+              headers: {
+                Authorization: `Bearer ${await core.getIDToken(audience)}`, 'Content-Type': 'application/json',
+                'X-Stumblr-Maintenance': process.env.MODE === 'publish' ? '1' : '0',
+              },
               body: JSON.stringify({ requestedCap: 20 }),
             }));
             if (!response.ok) throw new Error(`Preview rejected (${response.status})`);

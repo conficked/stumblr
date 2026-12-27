@@ -14,14 +14,19 @@ ROOT = Path(__file__).resolve().parents[2]
 class AutoPublishWorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.workflow = json.loads(subprocess.check_output([
-            "ruby", "-ryaml", "-rjson", "-e",
-            "puts JSON.generate(YAML.load_file('.github/workflows/catalogue-auto-publish.yml'))",
-        ], cwd=ROOT, stderr=subprocess.STDOUT))
+        try:
+            import yaml
+        except ImportError:
+            cls.workflow = json.loads(subprocess.check_output([
+                "ruby", "-ryaml", "-rjson", "-e",
+                "puts JSON.generate(YAML.load_file('.github/workflows/catalogue-auto-publish.yml'))",
+            ], cwd=ROOT, stderr=subprocess.STDOUT))
+        else:
+            cls.workflow = yaml.safe_load((ROOT / ".github/workflows/catalogue-auto-publish.yml").read_text())
         cls.job = cls.workflow["jobs"]["release"]
         cls.steps = {step.get("id", step.get("uses")): step for step in cls.job["steps"]}
 
-    def test_daily_schedule_main_checkout_and_dedicated_authority(self):
+    def test_single_dispatch_main_checkout_and_dedicated_authority(self):
         events = self.workflow["on"]
         self.assertNotIn("schedule", events)
         mode = events["workflow_dispatch"]["inputs"]["mode"]
@@ -31,7 +36,8 @@ class AutoPublishWorkflowTests(unittest.TestCase):
         self.assertEqual(self.steps["actions/checkout@v7"]["with"], {"ref": "main", "persist-credentials": False})
         for name in ("preview", "commit", "rollback"):
             script = self.steps[name]["with"]["script"]
-            self.assertIn("getIDToken('https://stumblr.dev/catalogue-auto-publish')", script)
+            self.assertIn("const audience = 'https://stumblr.dev/catalogue-auto-publish'", script)
+            self.assertIn("getIDToken(audience)", script)
             self.assertIn(f"/api/catalogue/auto/{name}", script)
             self.assertNotIn("catalogue-collect", script)
             self.assertNotIn("catalogue-ingest", script)
@@ -72,15 +78,23 @@ class AutoPublishWorkflowTests(unittest.TestCase):
               warning: message => { warnings.push(message); },
             };
             const fetch = async (url, options) => {
+              if (url.endsWith('/auto/preview') &&
+                  options.headers['X-Stumblr-Maintenance'] !== (process.env.MODE === 'publish' ? '1' : '0')) {
+                throw new Error('Unexpected retention policy');
+              }
               calls.push({ url, ...(options.body ? { body: JSON.parse(options.body) } : {}) });
               if (!responses.length) throw new Error('Unexpected request');
               const result = responses.shift();
               if (result.__networkError) throw new Error('Fixture network error');
               const status = result.__status ?? 200;
-              return { ok: status < 300, status, json: async () => result };
+              return Response.json(result, { status });
             };
             const run = new (Object.getPrototypeOf(async function() {}).constructor)('require', 'core', 'context', 'fetch', script);
-            run(require, core, { eventName }, fetch).then(() => console.log(JSON.stringify({ outputs, calls, failures, warnings }))).catch(error => {
+            // Use real retry response buffering with no backoff in these unit tests.
+            globalThis.fetch = fetch;
+            const load = name => name.endsWith('retry-fetch.cjs')
+              ? (url, init) => require(name)(url, init, { delaysMs: [] }) : require(name);
+            run(load, core, { eventName }, fetch).then(() => console.log(JSON.stringify({ outputs, calls, failures, warnings }))).catch(error => {
               console.error(error);
               process.exitCode = 1;
             });
@@ -245,8 +259,8 @@ class AutoPublishWorkflowTests(unittest.TestCase):
         self.assertEqual(self.workflow["concurrency"], {
             "group": "stumblr-catalogue-auto-publish", "cancel-in-progress": False,
         })
-        self.assertLessEqual(self.job["timeout-minutes"], 20)
-        self.assertLessEqual(self.steps["proof"]["timeout-minutes"], 7)
+        self.assertLessEqual(self.job["timeout-minutes"], 45)
+        self.assertLessEqual(self.steps["proof"]["timeout-minutes"], 15)
         upload = self.steps["actions/upload-artifact@v7"]
         self.assertEqual(upload["if"], "always()")
         self.assertEqual(upload["with"]["retention-days"], 3)

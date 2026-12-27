@@ -206,22 +206,28 @@ export function getPendingQualificationCandidates(sourceFamily: string | null) {
 }
 
 export function getLatestQualificationSet(candidateId: string): QualificationSet | null {
+  return prepareQualificationLookup()(candidateId);
+}
+
+export function prepareQualificationLookup() {
   const latest = openOpsDb().prepare(`SELECT * FROM candidate_qualification_evidence
     WHERE candidate_id = ? AND device = ?
     ORDER BY ${latestObservationOrder} LIMIT 1`);
-  const desktop = latest.get(candidateId, "desktop") as EvidenceRow | undefined;
-  const mobile = latest.get(candidateId, "mobile") as EvidenceRow | undefined;
-  // Fail closed rather than joining unrelated devices or falling back to an old
-  // pair when either device already has a newer observation.
-  if (!desktop || !mobile || desktop.run_id !== mobile.run_id || desktop.run_attempt !== mobile.run_attempt ||
-    desktop.qualifier_version !== mobile.qualifier_version || desktop.canonical_url !== mobile.canonical_url) return null;
-  return {
-    candidate_id: desktop.candidate_id,
-    canonical_url: desktop.canonical_url,
-    run_id: desktop.run_id,
-    run_attempt: desktop.run_attempt,
-    qualifier_version: desktop.qualifier_version,
-    desktop: readObservation(desktop),
-    mobile: readObservation(mobile),
+  return (candidateId: string): QualificationSet | null => {
+    const desktop = latest.get(candidateId, "desktop") as EvidenceRow | undefined;
+    const mobile = latest.get(candidateId, "mobile") as EvidenceRow | undefined;
+    // Fail closed rather than joining unrelated devices or falling back to an old
+    // pair when either device already has a newer observation.
+    if (!desktop || !mobile || desktop.run_id !== mobile.run_id || desktop.run_attempt !== mobile.run_attempt ||
+      desktop.qualifier_version !== mobile.qualifier_version || desktop.canonical_url !== mobile.canonical_url) return null;
+    return {
+      candidate_id: desktop.candidate_id,
+      canonical_url: desktop.canonical_url,
+      run_id: desktop.run_id,
+      run_attempt: desktop.run_attempt,
+      qualifier_version: desktop.qualifier_version,
+      desktop: readObservation(desktop),
+      mobile: readObservation(mobile),
+    };
   };
 }

@@ -113,6 +113,7 @@ export type AutoPublishInput = {
   /** From getLatestQualificationSet; it returns null if the latest pair cannot be joined. */
   qualification: QualificationSet | null;
   repositories: readonly AutoPublishRepository[];
+  duplicateIndex?: ReturnType<typeof buildDuplicateIndex>;
   bundled: readonly AutoPublishIdentity[];
   runtime: readonly AutoPublishIdentity[];
   /** Additional independent, persisted collector observations of this candidate. */
@@ -202,6 +203,54 @@ function titleSimilarity(left: string, right: string) {
 
 function editorialTitle(identity: AutoPublishIdentity) {
   return identity.title === collectorDomainTitle(identity.domain) ? "" : identity.title;
+}
+
+// Build once per immutable snapshot. Only exclude pairs that cannot match any
+// rule. Keep duplicateReasons authoritative and preserve catalogue order.
+function matchKeys(entry: AutoPublishIdentity) {
+  const keys = new Set<string>();
+  if (entry.id) keys.add("id:" + entry.id);
+  const url = documentDigest(entry.canonicalUrl);
+  if (url) keys.add("url:" + url);
+  if (entry.effectiveDestination) keys.add("url:" + entry.effectiveDestination.final_url_sha256);
+  for (const domain of identityDomains(entry)) keys.add("domain:" + domain);
+  for (const id of entry.repositoryIds ?? []) keys.add("repo:" + id);
+  for (const name of entry.repositoryFullNames ?? []) keys.add("name:" + name.toLowerCase());
+  const cleaned = sanitizeAutoPublishTitle(editorialTitle(entry));
+  const digest = entry.titleDigest ?? titleDigest(cleaned);
+  if (digest) keys.add("digest:" + digest);
+  const key: string = titleKey(cleaned);
+  if (key) keys.add("title:" + key);
+  const words = new Set(key.split(" ").filter(word => word.length > 2));
+  return { keys, words };
+}
+
+export function buildDuplicateIndex(entries: readonly AutoPublishIdentity[]) {
+  const buckets = new Map<string, number[]>();
+  entries.forEach((entry, index) => {
+    const { keys, words } = matchKeys(entry);
+    for (const word of words) keys.add("word:" + word);
+    for (const key of keys) {
+      const bucket = buckets.get(key);
+      if (bucket) bucket.push(index);
+      else buckets.set(key, [index]);
+    }
+  });
+  return (candidate: AutoPublishIdentity) => {
+    const { keys, words } = matchKeys(candidate);
+    const matches = new Set<number>();
+    for (const key of keys) for (const index of buckets.get(key) ?? []) matches.add(index);
+    // Nonidentical titles need at least three distinct shared words.
+    const shared = new Map<number, number>();
+    if (words.size >= 3) for (const word of words) {
+      for (const index of buckets.get("word:" + word) ?? []) {
+        const total = (shared.get(index) ?? 0) + 1;
+        shared.set(index, total);
+        if (total === 3) matches.add(index);
+      }
+    }
+    return [...matches].sort((a, b) => a - b).map(index => entries[index]);
+  };
 }
 
 function duplicateReasons(candidate: AutoPublishIdentity, other: AutoPublishIdentity) {
@@ -382,13 +431,14 @@ export function evaluateAutoPublishCandidate(input: AutoPublishInput): AutoPubli
     id: candidate.id, canonicalUrl: candidate.canonicalUrl, effectiveDestination: terminal ?? undefined,
     domain: candidate.domain, title, titleDigest: titleSignals.digest, repositoryIds, repositoryFullNames,
   };
-  const catalogue = [...input.bundled, ...input.runtime];
-  for (const other of catalogue) for (const reason of duplicateReasons(identity, other)) reasons.add(reason);
+  const possible = input.duplicateIndex?.(identity) ?? [...input.bundled, ...input.runtime];
+  for (const other of possible) for (const reason of duplicateReasons(identity, other)) reasons.add(reason);
 
   if (reasons.size || !sourceClass || !qualification || !terminal) {
     return { eligible: false, candidateId: candidate.id, score: 0, scoreBreakdown: {}, reasons: [...reasons] };
   }
 
+  const catalogue = [...input.bundled, ...input.runtime];
   const familyCount = catalogue.filter(other => other.sourceFamily === candidate.sourceFamily).length;
   const topicCount = catalogue.filter(other => other.topics?.[0] === topics[0]).length;
   const sourceDomains = new Set([urlDomain(candidate.sourceUrl)]);
