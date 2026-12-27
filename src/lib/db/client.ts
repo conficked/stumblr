@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { isMainThread } from "node:worker_threads";
 import { migrationsDir, resolveDbPath } from "./paths";
 
 export type OpsDb = DatabaseSync;
@@ -15,7 +16,9 @@ export function openOpsDb(dbPath?: string): OpsDb {
   fs.mkdirSync(path.dirname(resolved), { recursive: true });
   const db = new DatabaseSync(resolved);
   db.exec("PRAGMA foreign_keys = ON;");
-  db.exec("PRAGMA busy_timeout = 5000;");
+  // The HTTP thread must never sleep long on a write lock held by the preview
+  // worker: /healthz shares its event loop and Render times out after 5 s.
+  db.exec(`PRAGMA busy_timeout = ${isMainThread ? 1000 : 5000};`);
   db.exec("PRAGMA journal_mode = WAL;");
   try {
     migrateOpsDb(db);

@@ -21,6 +21,8 @@ async function filesUnder(directory) {
 }
 
 await stat(path.join(standaloneRoot, "server.js"));
+// Docker points STUMBLR_PREVIEW_WORKER here; without it previews run on the HTTP thread.
+await stat(path.join(standaloneRoot, "preview-worker.cjs"));
 
 const standaloneFiles = await filesUnder(standaloneRoot);
 const packagedRuntimeArtifacts = standaloneFiles

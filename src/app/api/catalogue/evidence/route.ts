@@ -58,10 +58,13 @@ export async function GET(request: Request) {
     return rejected(401);
   }
   if (new URL(request.url).searchParams.get("runtime_health_targets") === "1") {
+    const start = performance.now();
     const reported = pendingBrokenReportUrls();
     const targets = getConfirmedRuntimeHealthTargets(24, true, reported);
     const picked = targets.filter(target => reported.has(target.canonicalUrl)).map(target => target.canonicalUrl);
     markReportsRechecked(picked);
+    const durationMs = Math.round(performance.now() - start);
+    if (durationMs >= 250) console.warn(JSON.stringify({ event: "catalogue.health_targets", durationMs, targets: targets.length }));
     return Response.json({ targets, reported: picked.length }, { headers });
   }
   const sourceFamily = new URL(request.url).searchParams.get("source_family");

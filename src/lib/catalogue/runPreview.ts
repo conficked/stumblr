@@ -10,7 +10,12 @@ let active: { key: string; promise: Promise<AutoPublicationPreview> } | undefine
 
 export async function runPreview(actor: AutoPublishActor, cap: number, maintenance: boolean) {
   const file = process.env.STUMBLR_PREVIEW_WORKER;
-  if (!file) return createAutoPublicationPreview(actor, cap, maintenance);
+  if (!file) {
+    // Inline previews block /healthz for the whole transaction. Say so loudly
+    // if a production image ever loses the worker path.
+    if (process.env.NODE_ENV === "production") console.warn(JSON.stringify({ event: "catalogue.preview_inline", run: actor.runId }));
+    return createAutoPublicationPreview(actor, cap, maintenance);
+  }
   const key = JSON.stringify([actor.revision, actor.event, cap, maintenance]);
   if (active) {
     if (active.key === key) return active.promise;

@@ -73,3 +73,7 @@ STUMBLR_PREVIEW_WORKER="$PWD/.next/standalone/preview-worker.cjs" npm test -- sr
 Correlate `catalogue.preview` and `catalogue.prune` with the GitHub run ID.
 Check `http.event_loop_lag`, `http.slow` and `catalogue.slow_transaction`
 separately. A slow transaction in the worker can coexist with fast HTTP health checks.
+`http.event_loop_lag` is reported by the HTTP thread only; the preview worker inherits
+`--import ./runtime-timing.mjs` but skips its probes. `catalogue.health_targets` times the
+runtime health target list, and `catalogue.preview_inline` means production lost the worker.
+The HTTP thread waits at most 1 s for a SQLite write lock (the worker waits 5 s).

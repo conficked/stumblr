@@ -4,8 +4,8 @@ import { runtimeCatalogueSchema } from "./runtimeSchema";
 
 type Snapshot = ReturnType<typeof runtimeCatalogueSchema.parse>;
 
-const publiclyVisible = `NOT EXISTS (
-  SELECT 1 FROM auto_publication_proposals p
+export const publiclyVisible = `NOT EXISTS (
+  SELECT 1 FROM auto_publication_proposals p INDEXED BY idx_auto_publication_visibility
   WHERE p.actor_revision = CASE WHEN substr(runtime_catalogue_snapshots.revision, -9) = ':rollback'
       THEN substr(runtime_catalogue_snapshots.revision, 1, length(runtime_catalogue_snapshots.revision) - 9)
       ELSE runtime_catalogue_snapshots.revision END
@@ -15,7 +15,7 @@ const publiclyVisible = `NOT EXISTS (
       OR (p.public_check = 'pending' AND p.public_check_deadline <= unixepoch()))
 )`;
 
-const snapshotOrder = "issued_at DESC, (instr(revision, ':') = 0) DESC, rowid DESC";
+export const snapshotOrder = "issued_at DESC, (instr(revision, ':') = 0) DESC, rowid DESC";
 
 export function catalogueTransaction<T>(work: (db: OpsDb) => T): T {
   const start = performance.now();
