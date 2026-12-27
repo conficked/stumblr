@@ -1,7 +1,6 @@
 name: catalogue-auto-publish
 "on":
-  schedule:
-    - cron: '37 1,17,21 * * *'
+  # The Cloudflare scheduler dispatches publish at 01:37, 17:37 and 21:37 UTC.
   workflow_dispatch:
     inputs:
       mode:
